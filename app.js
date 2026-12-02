@@ -22,7 +22,7 @@ const SAMPLE=[
 {s:"건축관계법규",t:"고층건축물 정의",q:"건축법령상 '고층건축물'의 정의로 옳은 것은?",c:["층수 20층 이상 또는 높이 80m 이상","층수 30층 이상 또는 높이 120m 이상","층수 50층 이상 또는 높이 200m 이상","층수 30층 이상 또는 높이 100m 이상"],a:2,e:"고층 30층 이상 또는 120m 이상, 초고층 50층 이상 또는 200m 이상."}
 ];
 SAMPLE.forEach((q,i)=>{q.id="S"+(i+1);q.src="예시 문제"});
-let FREQ=[], SHARED=[], STATS={};
+let FREQ=[], SHARED=[], SSHARED=[], STATS={};
 
 // ================= 서버 / 저장 =================
 const CFG=window.APP_CONFIG||{};
@@ -549,7 +549,7 @@ function rHistory(){
 
 // ================= 실기 =================
 let squiz=null, sresId=null;
-const silgiSets=()=>S.sets.filter(s=>s.kind==="silgi");
+const silgiSets=()=>SSHARED.concat(S.sets.filter(s=>s.kind==="silgi"));
 const sattemptsOf=id=>S.sattempts.filter(a=>a.setId===id);
 function sqById(){const m={};silgiSets().forEach(s=>s.qs.forEach(q=>m[q.id]=q));return m}
 function sWeights(items){const tot=items.reduce((n,q)=>n+(q.pts||0),0);return items.map(q=>tot?(q.pts||0):1)}
@@ -725,6 +725,8 @@ function rImport(){
 async function boot(){
   try{const r=await fetch("freq.json");if(r.ok)FREQ=await r.json()}catch(e){console.warn("freq",e)}
   try{const r=await fetch("past/comcbt.json");if(r.ok)SHARED=await r.json()}catch(e){console.warn("shared",e)}
+  try{const r=await fetch("past/hansol.json");if(r.ok)SHARED=SHARED.concat(await r.json())}catch(e){console.warn("hansol",e)}
+  try{const r=await fetch("past/silgi.json");if(r.ok)SSHARED=await r.json()}catch(e){console.warn("silgi",e)}
   if(!ONLINE){
     ME={id:"local",username:"나",status:"approved",is_admin:false,local:true};
     S=lsGet(lsKey(),null)||emptyState();
