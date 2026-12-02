@@ -22,7 +22,7 @@ const SAMPLE=[
 {s:"건축관계법규",t:"고층건축물 정의",q:"건축법령상 '고층건축물'의 정의로 옳은 것은?",c:["층수 20층 이상 또는 높이 80m 이상","층수 30층 이상 또는 높이 120m 이상","층수 50층 이상 또는 높이 200m 이상","층수 30층 이상 또는 높이 100m 이상"],a:2,e:"고층 30층 이상 또는 120m 이상, 초고층 50층 이상 또는 200m 이상."}
 ];
 SAMPLE.forEach((q,i)=>{q.id="S"+(i+1);q.src="예시 문제"});
-let FREQ=[];
+let FREQ=[], SHARED=[];
 
 // ================= 서버 / 저장 =================
 const CFG=window.APP_CONFIG||{};
@@ -174,11 +174,12 @@ async function rAdmin(){
 function sets(){
   const out=[];
   if(FREQ.length) out.push({id:"freq",name:"빈출 개념 250제",qs:FREQ,builtin:true});
+  SHARED.forEach(x=>out.push({...x,builtin:true,shared:true}));
   if(S.useSample) out.push({id:"sample",name:"예시 문제",qs:SAMPLE,builtin:true});
   return out.concat(S.sets.filter(s=>s.kind!=="silgi"));
 }
 function bank(){return sets().flatMap(s=>s.qs)}
-function qById(){const m={};SAMPLE.concat(FREQ,S.sets.flatMap(s=>s.qs)).forEach(q=>m[q.id]=q);return m}
+function qById(){const m={};SAMPLE.concat(FREQ,SHARED.flatMap(s=>s.qs),S.sets.flatMap(s=>s.qs)).forEach(q=>m[q.id]=q);return m}
 const PAST_LINKS=[2022,2021,2020,2019,2018,2017,2016,2015].flatMap(y=>(y===2022?["1","2"]:y===2020?["1·2","3","4"]:["1","2","4"]).map(r=>[y,r]));
 const isAns=(q,n)=>q.aa?q.aa.includes(n):n===q.a;
 const isOk=(q,ch)=>!!ch&&isAns(q,ch);
@@ -256,6 +257,7 @@ function rHome(){
     <div class="list">${ss.map(s=>{const at=attemptsOf(s.id);return `<div class="item">
       <div class="top"><span><span class="name">${esc(s.name)}</span> <span class="muted">${s.qs.length}문항</span></span>
       <button class="btn primary" data-start="${esc(s.id)}">${at.length+1}차 풀기</button></div>
+      ${s.shared?`<div class="muted" style="font-size:12.5px">출처: 전자문제집 CBT (<a href="https://www.comcbt.com" target="_blank" rel="noopener">comcbt.com</a>) · 원문 그대로 실었어요.</div>`:""}
       ${s.id==="freq"?`<div class="muted" style="font-size:12.5px">자주 나오는 개념을 바탕으로 Claude가 직접 쓴 문제예요. 실제 기출 문장과 다르고, 출제 통계를 낸 것은 아니에요.</div>`:""}
       ${at.length?`<div class="att">${at.map(a=>`<button data-att="${esc(a.id)}">${a.no}차 <span class="p">${a.g.avg}</span>점 <span class="pill ${a.g.pass?"pass":"fail"}" style="font-size:11px;padding:0 6px">${a.g.pass?"통과":a.g.fail?"과락":"미달"}</span></button>`).join("")}</div>`:`<div class="muted" style="font-size:13px">아직 안 풀었어요</div>`}
     </div>`}).join("")||`<p class="muted">문제를 불러오는 중이에요.</p>`}</div>
@@ -711,6 +713,7 @@ function rImport(){
 // ================= 시작 =================
 async function boot(){
   try{const r=await fetch("freq.json");if(r.ok)FREQ=await r.json()}catch(e){console.warn("freq",e)}
+  try{const r=await fetch("past/comcbt.json");if(r.ok)SHARED=await r.json()}catch(e){console.warn("shared",e)}
   if(!ONLINE){
     ME={id:"local",username:"나",status:"approved",is_admin:false,local:true};
     S=lsGet(lsKey(),null)||emptyState();
