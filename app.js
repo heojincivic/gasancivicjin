@@ -22,7 +22,7 @@ const SAMPLE=[
 {s:"건축관계법규",t:"고층건축물 정의",q:"건축법령상 '고층건축물'의 정의로 옳은 것은?",c:["층수 20층 이상 또는 높이 80m 이상","층수 30층 이상 또는 높이 120m 이상","층수 50층 이상 또는 높이 200m 이상","층수 30층 이상 또는 높이 100m 이상"],a:2,e:"고층 30층 이상 또는 120m 이상, 초고층 50층 이상 또는 200m 이상."}
 ];
 SAMPLE.forEach((q,i)=>{q.id="S"+(i+1);q.src="예시 문제"});
-let FREQ=[], SHARED=[];
+let FREQ=[], SHARED=[], STATS={};
 
 // ================= 서버 / 저장 =================
 const CFG=window.APP_CONFIG||{};
@@ -124,6 +124,7 @@ async function afterLogin(){
   ME=prof;
   if(ME.status!=="approved"){rPending();return}
   await loadData();
+  loadStats();
   setInfo("내 계정에 저장 · 어느 기기에서나 같은 기록");
   shell(true);go("home");
 }
@@ -336,6 +337,21 @@ function grade(items,ans){
   const fail=subs.some(x=>x.score<40); const correct=subs.reduce((a,b)=>a+b.ok,0);
   return {subs,avg,pass:!fail&&avg>=60,fail,correct,total:items.length};
 }
+async function loadStats(){
+  if(!sb)return;
+  try{const all={};for(let from=0;from<20000;from+=1000){
+      const r=await sb.from("q_stats").select("qid,n,ok").range(from,from+999);
+      if(r.error)return; r.data.forEach(x=>all[x.qid]=x); if(r.data.length<1000)break}
+    STATS=all;}catch(e){}
+}
+function rateHtml(q){const x=STATS[q.id];if(!x||!x.n)return "";const p=Math.round(x.ok/x.n*100);
+  return `<div class="rate"><span>회원 정답률 <b>${p}%</b></span><span class="muted">${x.n}번 풀이</span><i style="width:${p}%"></i></div>`}
+function recordStats(items,ans){
+  const list=items.map((q,i)=>({id:q.id,ok:isOk(q,ans[i])})).filter((x,i)=>ans[i]);
+  list.forEach(x=>{const s=STATS[x.id]||(STATS[x.id]={qid:x.id,n:0,ok:0});s.n++;if(x.ok)s.ok++});
+  if(!sb||!ME||ME.local)return;
+  for(let i=0;i<list.length;i+=200)sb.rpc("record_answers",{items:list.slice(i,i+200)}).then(r=>{if(r.error)console.warn("stats",r.error.message)});
+}
 function submit(){
   quiz.submitted=true;confirmBox=false;
   const g=grade(quiz.items,quiz.ans), t=Date.now();
@@ -349,6 +365,7 @@ function submit(){
     if(right&&quiz.guess[i]){S.guess[q.id]={n:(S.guess[q.id]?.n||0)+1,last:t};gChanged=true}
     else if(right&&S.guess[q.id]){delete S.guess[q.id];gChanged=true}});
   saveWrong(); if(gChanged) saveGuess();
+  recordStats(quiz.items,quiz.ans);
   go("result");
 }
 
@@ -465,7 +482,7 @@ function rStudy(){
       if(shown&&picked===n&&isAns(q,n)&&fromQuiz)tag="정답 · 내 답";
       return `<button class="choice ${cls}" data-i="${n}"><span class="mk">${MK[i]}</span><span>${esc(c)}</span><span class="tag">${tag}</span></button>`}).join("")}</div>
     ${fromQuiz&&!ch?`<div class="muted" style="font-size:13px">이 문제는 답을 표기하지 않았어요.</div>`:""}
-    ${shown?`<div class="exp"><b>정답 ${ansLabel(q)}</b>\n${esc(q.e||"해설이 없어요.")}</div>`:`<div class="row"><button class="btn" id="show">정답 보기</button></div>`}
+    ${shown?`<div class="exp"><b>정답 ${ansLabel(q)}</b>\n${esc(q.e||"해설이 없어요.")}</div>${rateHtml(q)}`:`<div class="row"><button class="btn" id="show">정답 보기</button></div>`}
     <div class="muted" style="font-size:12.5px">출처: ${esc(q.src||"")}</div>
     <div class="row" style="justify-content:space-between">
       <button class="btn" id="prev" ${study.i?"":"disabled"}>이전</button>
