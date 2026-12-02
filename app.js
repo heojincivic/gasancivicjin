@@ -568,21 +568,30 @@ function startSQuiz(items,setId,setName,no){
   if(!items.length){toast("문제가 없어요");return}
   squiz={items,setId,setName,no,cur:0,shown:items.map(()=>false),my:items.map(()=>""),mark:items.map(()=>null)};go("squiz");
 }
+const SCATS=[["all","전체"],["past","기출"],["sum","문답 요약"]];
+let scat="all";
+const sCat=s=>/^sq_/.test(s.id)?"sum":"past";
+function sShort(s){const m=s.name.match(/^(.*?)\s*\(([^)]*)\)\s*$/);let a=m?m[1]:s.name,b=m?m[2]:"";a=a.replace(/^실기\s+/,"");if(/^\d+~\d+$/.test(b))b=b+"번";return [a,b]}
 function rSilgi(){
   const ss=silgiSets(), rv=sReviewList();
+  const vis=ss.filter(x=>scat==="all"||sCat(x)===scat).sort((x,y)=>(sCat(x)==="past"?0:1)-(sCat(y)==="past"?0:1));
   app.innerHTML=`<div class="wrap" style="max-width:none">
-  <section class="panel"><h2>실기 공부</h2>
-    <p class="muted" style="margin:0;font-size:13.5px">실기는 서술·계산형이라 스스로 채점해요. 문제를 보고 답을 떠올리거나 적어 본 뒤 <b>정답 보기</b>를 누르고, 채점 핵심어와 비교해 <b>맞음 · 부분 · 틀림</b>을 골라 주세요. 배점대로 100점 만점으로 계산하고 <b>60점 이상이면 합격</b>으로 표시해요.</p></section>
   ${squiz&&!squiz.done?`<section class="panel"><div class="row" style="justify-content:space-between"><span><b>${esc(squiz.setName)}${squiz.no?" · "+squiz.no+"차":""}</b> <span class="muted">채점 ${squiz.mark.filter(x=>x!==null).length}/${squiz.items.length}</span></span><button class="btn primary" id="sres">이어 풀기</button></div></section>`:""}
   ${rv.length?`<section class="panel"><div class="row" style="justify-content:space-between"><span><b>다시 볼 문제 ${rv.length}개</b><br><span class="muted" style="font-size:13.5px">마지막에 '부분'이나 '틀림'으로 채점한 문제예요.</span></span><button class="btn primary" id="srv">다시 풀기</button></div></section>`:""}
-  <section class="panel"><h2>회차별 실기</h2>
-    ${ss.length?`<div class="sgrid">${ss.map(s=>{const at=sattemptsOf(s.id),last=at[at.length-1];return `<div class="scard">
-      <div class="sname">${esc(s.name)}</div>
-      <div class="smeta">${s.qs.length}문항${last?` · 최근 <b>${last.score}</b>점 <span class="pill ${last.score>=60?"pass":"fail"}">${last.score>=60?"합격":"미달"}</span>`:" · 안 풀었어요"}</div>
+  <section class="panel">
+    <div class="row" style="justify-content:space-between;align-items:baseline"><h2>회차별 실기</h2><span class="muted" style="font-size:13px">${ss.length}개 세트 · ${ss.reduce((n,x)=>n+x.qs.length,0)}문항</span></div>
+    ${ss.length?`<div class="chips">${SCATS.map(([k,l])=>{const n=ss.filter(x=>k==="all"||sCat(x)===k).length;return n?`<button class="chip" data-sc="${k}" aria-pressed="${scat===k}">${l}<span class="n">${n}</span></button>`:""}).join("")}
+      <button class="btn" id="srand" style="margin-left:auto;padding:6px 12px;font-size:13.5px">랜덤 20문항</button></div>
+    <div class="sgrid">${vis.map(s=>{const at=sattemptsOf(s.id),last=at[at.length-1],nm=sShort(s);return `<div class="scard">
+      <div class="sname">${esc(nm[0])}</div>
+      <div class="smeta">${nm[1]?esc(nm[1])+" · ":""}${s.qs.length}문항${last?` · 최근 <b>${last.score}</b>점 <span class="pill ${last.score>=60?"pass":"fail"}">${last.score>=60?"합격":"미달"}</span>`:" · 안 풀었어요"}</div>
       ${at.length?`<div class="att">${at.slice(-3).map(a=>`<button data-satt="${esc(a.id)}">${a.no}차 <span class="p">${a.score}</span></button>`).join("")}</div>`:""}
       <button class="btn primary sm" data-sstart="${esc(s.id)}">${at.length+1}차 풀기</button>
     </div>`}).join("")}</div>`:`<p class="muted" style="margin:0">아직 실기 문제가 없어요. 실기 기출 파일(.json)이 있으면 <b>문제 넣기 → 기출 파일로 넣기</b>에서 넣어 주세요.</p>`}
+    <p class="muted srcnote">푸는 법: 답을 떠올리거나 적어 본 뒤 <b>정답 보기</b>를 누르고 <b>맞음 · 부분 · 틀림</b>을 골라요. 배점대로 100점 만점으로 계산하고 60점 이상이면 합격이에요.<br>출처: 문답 요약은 회원이 공유한 실기 요약 자료(건축시공)를 문제 형식으로 옮겼어요.</p>
   </section></div>`;
+  app.querySelectorAll("[data-sc]").forEach(b=>b.onclick=()=>{scat=b.dataset.sc;rSilgi()});
+  const rd=app.querySelector("#srand"); if(rd) rd.onclick=()=>startSQuiz(shuffle(ss.flatMap(x=>x.qs)).slice(0,20),"s_random","실기 랜덤 20문항",sattemptsOf("s_random").length+1);
   const r=app.querySelector("#sres"); if(r) r.onclick=()=>go("squiz");
   const v=app.querySelector("#srv"); if(v) v.onclick=()=>startSQuiz(rv,"s_review","실기 다시 보기",sattemptsOf("s_review").length+1);
   app.querySelectorAll("[data-sstart]").forEach(b=>b.onclick=()=>{const s=silgiSets().find(x=>x.id===b.dataset.sstart);startSQuiz([...s.qs],s.id,s.name,sattemptsOf(s.id).length+1)});
