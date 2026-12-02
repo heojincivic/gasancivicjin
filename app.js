@@ -229,6 +229,11 @@ function ddayHTML(){
     <p class="muted" style="margin:0;font-size:12.5px">기사 시험은 사전예약이 없고, 접수 첫날 오전 10시부터 선착순으로 시험장을 고릅니다. 접수를 마치면 필기 시험일까지 D-day로 바뀝니다.</p></section>`;
 }
 const dueWrong=()=>{const m=qById(),now=Date.now();return Object.entries(S.wrong).filter(([id,w])=>!w.ok&&m[id]&&now-(w.last||0)>=3*DAY).map(([id])=>m[id])};
+const HCATS=[["all","전체"],["past","기출·복원"],["mock","모의"],["mine","빈출·내 문제"]];
+let hcat="all";
+const CATORD={past:0,mock:1,mine:2};
+function setCat(s){return /^(md_|hs_)/.test(s.id)?"past":/^cc_/.test(s.id)?"mock":"mine"}
+function shortName(s){return s.shared?s.name.replace(/\s*\([^)]*\)\s*$/,""):s.name}
 function rHome(){
   const b=bank(); const cnt=s=>b.filter(q=>q.s===s).length;
   const ss=sets();
@@ -247,15 +252,15 @@ function rHome(){
   </section>
   ${quiz&&!quiz.submitted?`<section class="panel"><div class="row" style="justify-content:space-between"><span><b>${esc(quiz.setName)}${quiz.no?" · "+quiz.no+"차":""}</b> <span class="muted">풀던 중 ${quiz.ans.filter(Boolean).length}/${quiz.items.length}</span></span><button class="btn primary" id="resume">이어 풀기</button></div></section>`:""}
   <section class="panel">
-    <h2>회차별 풀기</h2>
-    <p class="muted" style="margin:0;font-size:13.5px">같은 회차를 다시 풀면 1차, 2차, 3차로 따로 기록돼요. 점수를 누르면 그때 낸 답과 해설을 볼 수 있어요.</p>
-    <div class="list">${ss.map(s=>{const at=attemptsOf(s.id);return `<div class="item">
-      <div class="top"><span><span class="name">${esc(s.name)}</span> <span class="muted">${s.qs.length}문항</span></span>
-      <button class="btn primary" data-start="${esc(s.id)}">${at.length+1}차 풀기</button></div>
-      ${s.shared?`<div class="muted" style="font-size:12.5px">출처: 전자문제집 CBT (<a href="https://www.comcbt.com" target="_blank" rel="noopener">comcbt.com</a>) · 원문 그대로 실었어요.</div>`:""}
-      ${s.id==="freq"?`<div class="muted" style="font-size:12.5px">자주 나오는 개념을 바탕으로 Claude가 직접 쓴 문제예요. 실제 기출 문장과 다르고, 출제 통계를 낸 것은 아니에요.</div>`:""}
-      ${at.length?`<div class="att">${at.map(a=>`<button data-att="${esc(a.id)}">${a.no}차 <span class="p">${a.g.avg}</span>점 <span class="pill ${a.g.pass?"pass":"fail"}" style="font-size:11px;padding:0 6px">${a.g.pass?"통과":a.g.fail?"과락":"미달"}</span></button>`).join("")}</div>`:`<div class="muted" style="font-size:13px">아직 안 풀었어요</div>`}
+    <div class="row" style="justify-content:space-between;align-items:baseline"><h2>회차별 풀기</h2><span class="muted" style="font-size:13px">${ss.length}개 회차</span></div>
+    <div class="chips" id="hcat">${HCATS.map(([k,l])=>{const n=ss.filter(x=>k==="all"||setCat(x)===k).length;return n?`<button class="chip" data-hc="${k}" aria-pressed="${hcat===k}">${l}<span class="n">${n}</span></button>`:""}).join("")}</div>
+    <div class="sgrid">${ss.filter(x=>hcat==="all"||setCat(x)===hcat).sort((x,y)=>CATORD[setCat(x)]-CATORD[setCat(y)]).map(s=>{const at=attemptsOf(s.id),last=at[at.length-1];return `<div class="scard">
+      <div class="sname">${esc(shortName(s))}</div>
+      <div class="smeta">${s.qs.length}문항${last?` · 최근 <b>${last.g.avg}</b>점 <span class="pill ${last.g.pass?"pass":"fail"}">${last.g.pass?"통과":last.g.fail?"과락":"미달"}</span>`:" · 안 풀었어요"}</div>
+      ${at.length?`<div class="att">${at.slice(-3).map(a=>`<button data-att="${esc(a.id)}">${a.no}차 <span class="p">${a.g.avg}</span></button>`).join("")}</div>`:""}
+      <button class="btn primary sm" data-start="${esc(s.id)}">${at.length+1}차 풀기</button>
     </div>`}).join("")||`<p class="muted">문제를 불러오는 중이에요.</p>`}</div>
+    <p class="muted srcnote">점수를 누르면 그때 낸 답과 해설을 볼 수 있어요. 다시 풀면 1차, 2차로 따로 기록돼요.<br>출처: 모두CBT, 전자문제집 CBT(comcbt), 한솔아카데미 복원문제. 문제는 원문 그대로 싣고 해설은 Claude가 썼어요. 빈출 250제는 Claude가 직접 쓴 문제예요.</p>
   </section>
   <section class="panel">
     <h2>랜덤 모의고사</h2>
@@ -269,6 +274,7 @@ function rHome(){
   <section class="panel"><h2>채점 기준</h2>
     <p class="muted" style="margin:0">과목별 100점 환산, <b>과목당 40점 미만이면 과락</b>, <b>평균 60점 이상이면 합격</b>으로 표시해요. 일부 과목만 풀면 푼 과목만으로 계산해요.</p></section>
   </div>`;
+  app.querySelectorAll("[data-hc]").forEach(b=>b.onclick=()=>{hcat=b.dataset.hc;rHome()});
   const r=app.querySelector("#resume"); if(r) r.onclick=()=>go("quiz");
   app.querySelector("#goal").onchange=e=>{S.goal=+e.target.value;saveSettings();rHome()};
   const du=app.querySelector("#due"); if(du) du.onclick=()=>startQuiz(shuffle(due),"review","오답 복습",attemptsOf("review").length+1);
@@ -570,10 +576,11 @@ function rSilgi(){
   ${squiz&&!squiz.done?`<section class="panel"><div class="row" style="justify-content:space-between"><span><b>${esc(squiz.setName)}${squiz.no?" · "+squiz.no+"차":""}</b> <span class="muted">채점 ${squiz.mark.filter(x=>x!==null).length}/${squiz.items.length}</span></span><button class="btn primary" id="sres">이어 풀기</button></div></section>`:""}
   ${rv.length?`<section class="panel"><div class="row" style="justify-content:space-between"><span><b>다시 볼 문제 ${rv.length}개</b><br><span class="muted" style="font-size:13.5px">마지막에 '부분'이나 '틀림'으로 채점한 문제예요.</span></span><button class="btn primary" id="srv">다시 풀기</button></div></section>`:""}
   <section class="panel"><h2>회차별 실기</h2>
-    ${ss.length?`<div class="list">${ss.map(s=>{const at=sattemptsOf(s.id);return `<div class="item">
-      <div class="top"><span><span class="name">${esc(s.name)}</span> <span class="muted">${s.qs.length}문항</span></span>
-      <button class="btn primary" data-sstart="${esc(s.id)}">${at.length+1}차 풀기</button></div>
-      ${at.length?`<div class="att">${at.map(a=>`<button data-satt="${esc(a.id)}">${a.no}차 <span class="p">${a.score}</span>점 <span class="pill ${a.score>=60?"pass":"fail"}" style="font-size:11px;padding:0 6px">${a.score>=60?"합격":"미달"}</span></button>`).join("")}</div>`:`<div class="muted" style="font-size:13px">아직 안 풀었어요</div>`}
+    ${ss.length?`<div class="sgrid">${ss.map(s=>{const at=sattemptsOf(s.id),last=at[at.length-1];return `<div class="scard">
+      <div class="sname">${esc(s.name)}</div>
+      <div class="smeta">${s.qs.length}문항${last?` · 최근 <b>${last.score}</b>점 <span class="pill ${last.score>=60?"pass":"fail"}">${last.score>=60?"합격":"미달"}</span>`:" · 안 풀었어요"}</div>
+      ${at.length?`<div class="att">${at.slice(-3).map(a=>`<button data-satt="${esc(a.id)}">${a.no}차 <span class="p">${a.score}</span></button>`).join("")}</div>`:""}
+      <button class="btn primary sm" data-sstart="${esc(s.id)}">${at.length+1}차 풀기</button>
     </div>`}).join("")}</div>`:`<p class="muted" style="margin:0">아직 실기 문제가 없어요. 실기 기출 파일(.json)이 있으면 <b>문제 넣기 → 기출 파일로 넣기</b>에서 넣어 주세요.</p>`}
   </section></div>`;
   const r=app.querySelector("#sres"); if(r) r.onclick=()=>go("squiz");

@@ -138,3 +138,12 @@ ol.parts{margin:0 0 8px;padding-left:22px;color:var(--muted);font-size:14px}
 .rate{position:relative;display:flex;justify-content:space-between;gap:8px;font-size:13.5px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--surface)}
 .rate span{position:relative;z-index:1}
 .rate i{position:absolute;left:0;top:0;bottom:0;background:var(--accent);opacity:.12}
+.sgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+.scard{border:1px solid var(--line);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px;background:var(--surface)}
+.scard .sname{font-weight:700;font-size:15px;line-height:1.35}
+.scard .smeta{font-size:13px;color:var(--muted);display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.scard .smeta b{color:var(--ink);font-variant-numeric:tabular-nums}
+.scard .pill{font-size:11px;padding:0 6px}
+.scard .btn.sm{margin-top:auto;padding:7px 12px;font-size:14px}
+.srcnote{margin:0;font-size:12px;line-height:1.6;border-top:1px solid var(--line);padding-top:10px}
+@media (max-width:480px){.sgrid{grid-template-columns:1fr 1fr;gap:8px}.scard{padding:10px}.scard .sname{font-size:14px}}
