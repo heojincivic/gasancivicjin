@@ -68,10 +68,16 @@ async function loadData(){
 }
 
 // ================= 로그인 =================
-const toEmail=id=>id.toLowerCase()+"@"+(CFG.loginDomain||"member.archquiz.app");
+// 아이디는 어떤 글자든 쓸 수 있게, 로그인용 이메일 주소로는 아이디의 해시값을 씀
+async function toEmail(id){
+  const buf=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(normId(id)));
+  const hex=[...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,"0")).join("").slice(0,40);
+  return "u"+hex+"@"+(CFG.loginDomain||"member.archquiz.app");
+}
+const normId=id=>id.trim().normalize("NFC").toLowerCase();
 function authMsg(e){const m=(e&&e.message)||"";
   if(/Invalid login/i.test(m))return "아이디 또는 비밀번호가 맞지 않아요.";
-  if(/already registered|already exists/i.test(m))return "이미 있는 아이디예요. 다른 아이디를 써 주세요.";
+  if(/already registered|already exists|Database error saving/i.test(m))return "이미 있는 아이디예요. 다른 아이디를 써 주세요.";
   if(/Password should be/i.test(m))return "비밀번호는 6자 이상이어야 해요.";
   if(/rate limit/i.test(m))return "시도가 너무 많아요. 잠시 후 다시 해 주세요.";
   if(/Email not confirmed/i.test(m))return "관리자 설정에서 이메일 확인을 꺼야 해요. 관리자에게 알려 주세요.";
@@ -82,7 +88,7 @@ function rLogin(){
   app.innerHTML=`<section class="panel auth">
     <div class="chips"><button class="chip" id="mLogin" aria-pressed="${authMode==="login"}">로그인</button><button class="chip" id="mJoin" aria-pressed="${authMode==="join"}">회원가입</button></div>
     <form id="af" class="list" novalidate>
-      <div class="field"><label for="uid">아이디</label><input id="uid" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="영문 소문자·숫자 4~20자"></div>
+      <div class="field"><label for="uid">아이디</label><input id="uid" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="한글·영문·숫자 아무거나"></div>
       <div class="field"><label for="pw">비밀번호</label><input id="pw" type="password" autocomplete="${authMode==="login"?"current-password":"new-password"}" placeholder="6자 이상"></div>
       ${authMode==="join"?`<div class="field"><label for="pw2">비밀번호 확인</label><input id="pw2" type="password" autocomplete="new-password"></div>`:""}
       <div class="err" id="aerr"></div>
@@ -92,15 +98,16 @@ function rLogin(){
   app.querySelector("#mLogin").onclick=()=>{authMode="login";rLogin()};
   app.querySelector("#mJoin").onclick=()=>{authMode="join";rLogin()};
   app.querySelector("#af").onsubmit=async e=>{e.preventDefault();
-    const id=app.querySelector("#uid").value.trim().toLowerCase(),pw=app.querySelector("#pw").value,err=app.querySelector("#aerr");
+    const id=normId(app.querySelector("#uid").value),pw=app.querySelector("#pw").value,err=app.querySelector("#aerr");
     const btn=e.target.querySelector("button[type=submit]");
-    if(!/^[a-z0-9_]{4,20}$/.test(id)){err.textContent="아이디는 영문 소문자, 숫자, _ 로 4~20자예요.";return}
+    if(!id){err.textContent="아이디를 입력해 주세요.";return}
+    if(id.length>30){err.textContent="아이디는 30자까지 쓸 수 있어요.";return}
     if(pw.length<6){err.textContent="비밀번호는 6자 이상이어야 해요.";return}
     if(authMode==="join"&&pw!==app.querySelector("#pw2").value){err.textContent="비밀번호 확인이 다릅니다.";return}
     btn.disabled=true;err.textContent="";
     const r=authMode==="login"
-      ?await sb.auth.signInWithPassword({email:toEmail(id),password:pw})
-      :await sb.auth.signUp({email:toEmail(id),password:pw,options:{data:{username:id}}});
+      ?await sb.auth.signInWithPassword({email:await toEmail(id),password:pw})
+      :await sb.auth.signUp({email:await toEmail(id),password:pw,options:{data:{username:id}}});
     btn.disabled=false;
     if(r.error){err.textContent=authMsg(r.error);return}
     if(!r.data.session){err.textContent="가입은 됐지만 바로 로그인되지 않았어요. 관리자 설정에서 이메일 확인을 꺼야 해요.";return}
