@@ -129,3 +129,5 @@ pre.fmt{background:var(--bg);border:1px solid var(--line);border-radius:9px;padd
 
 td,th{white-space:nowrap}
 .mini .chart{margin-top:4px}
+.qfig{margin:4px 0 12px;display:flex;flex-direction:column;gap:8px}
+.qfig img{max-width:100%;height:auto;background:#fff;border-radius:8px;border:1px solid var(--line, #ddd);align-self:flex-start}

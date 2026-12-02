@@ -178,6 +178,10 @@ function sets(){
 }
 function bank(){return sets().flatMap(s=>s.qs)}
 function qById(){const m={};SAMPLE.concat(FREQ,S.sets.flatMap(s=>s.qs)).forEach(q=>m[q.id]=q);return m}
+const isAns=(q,n)=>q.aa?q.aa.includes(n):n===q.a;
+const isOk=(q,ch)=>!!ch&&isAns(q,ch);
+const ansLabel=q=>q.aa?(q.aa.length>=4?"전항 정답":q.aa.map(n=>MK[n-1]).join(", ")+" 모두 정답"):MK[q.a-1];
+function figHtml(q){const a=q.img?[].concat(q.img):[];return a.length?`<div class="qfig">${a.map(u=>`<img src="${esc(u)}" alt="문제 그림" loading="lazy" referrerpolicy="no-referrer">`).join("")}</div>`:""}
 const attemptsOf=id=>S.attempts.filter(a=>a.setId===id);
 
 // ================= 화면 상태 =================
@@ -292,7 +296,7 @@ function rQuiz(){
   <section class="panel">
     <div class="qhead"><span><span class="qnum">${cur+1}</span> <span class="muted">/ ${items.length}</span> <span class="subj">${esc(quiz.setName)}${quiz.no?" · "+quiz.no+"차":""}</span></span><span class="subj">${esc(q.s)}</span></div>
     <div class="progress"><i style="width:${done/items.length*100}%"></i></div>
-    <div class="qtext">${esc(q.q)}</div>
+    <div class="qtext">${esc(q.q)}</div>${figHtml(q)}
     <div class="choices">${q.c.map((c,i)=>`<button class="choice" data-i="${i+1}" aria-pressed="${ans[cur]===i+1}"><span class="mk">${MK[i]}</span><span>${esc(c)}</span></button>`).join("")}</div>
     <div class="row"><button class="guessbtn" id="gs" aria-pressed="${quiz.guess[cur]}">${quiz.guess[cur]?"찍었음 표시됨":"헷갈려서 찍었어요"}</button><span class="muted" style="font-size:12.5px">찍어서 맞힌 문제는 따로 모아 드려요</span></div>
     <div class="row" style="justify-content:space-between">
@@ -317,7 +321,7 @@ function rQuiz(){
   app.querySelector(".omr").onclick=e=>{const b=e.target.closest("button");if(!b)return;quiz.cur=+b.dataset.j;render()};
 }
 function grade(items,ans){
-  const per={};items.forEach((q,i)=>{const p=per[q.s]||(per[q.s]={n:0,ok:0});p.n++;if(ans[i]===q.a)p.ok++});
+  const per={};items.forEach((q,i)=>{const p=per[q.s]||(per[q.s]={n:0,ok:0});p.n++;if(isOk(q,ans[i]))p.ok++});
   const subs=SUBJECTS.filter(s=>per[s]).map(s=>({s,...per[s],score:Math.round(per[s].ok/per[s].n*100)}));
   const avg=subs.length?Math.round(subs.reduce((a,b)=>a+b.score,0)/subs.length*10)/10:0;
   const fail=subs.some(x=>x.score<40); const correct=subs.reduce((a,b)=>a+b.ok,0);
@@ -330,7 +334,7 @@ function submit(){
     items:quiz.items.map((q,i)=>({id:q.id,ch:quiz.ans[i],...(quiz.guess[i]?{g:1}:{})}))};
   S.attempts.push(a);saveAttempt(a);
   let gChanged=false;
-  quiz.items.forEach((q,i)=>{const w=S.wrong[q.id], right=quiz.ans[i]===q.a;
+  quiz.items.forEach((q,i)=>{const w=S.wrong[q.id], right=isOk(q,quiz.ans[i]);
     if(!right)S.wrong[q.id]={n:(w?.n||0)+1,ok:false,last:t};
     else if(w)w.ok=true;
     if(right&&quiz.guess[i]){S.guess[q.id]={n:(S.guess[q.id]?.n||0)+1,last:t};gChanged=true}
@@ -345,7 +349,7 @@ function rResult(){
   const prev=attemptsOf(quiz.setId).find(a=>a.no===quiz.no-1);
   const cmp=prev&&!["mock","review"].includes(quiz.setId);
   const d=cmp?Math.round((g.avg-prev.g.avg)*10)/10:null;
-  const lucky=quiz.items.filter((q,i)=>quiz.guess[i]&&quiz.ans[i]===q.a).length;
+  const lucky=quiz.items.filter((q,i)=>quiz.guess[i]&&isOk(q,quiz.ans[i])).length;
   app.innerHTML=`<div class="wrap" style="max-width:none">
   <section class="panel">
     <div class="label">${esc(quiz.setName)}${quiz.no?" · "+quiz.no+"차":""} 채점 결과</div>
@@ -357,14 +361,14 @@ function rResult(){
     <div class="row"><button class="btn primary" id="rv">해설 보며 다시 보기</button><button class="btn" id="rvw">틀린 문제만 해설 보기</button><button class="btn" id="again">처음으로</button></div>
   </section>
   <section class="panel"><div class="label">답안 대조</div>
-    <div class="omr">${quiz.items.map((q,i)=>`<button data-j="${i}" class="${quiz.ans[i]===q.a?"ok":"ng"}" title="정답 ${MK[q.a-1]}">${quiz.guess[i]?`<span class="g"></span>`:""}${i+1}<span class="a">${quiz.ans[i]?MK[quiz.ans[i]-1]:"–"}</span></button>`).join("")}</div>
+    <div class="omr">${quiz.items.map((q,i)=>`<button data-j="${i}" class="${isOk(q,quiz.ans[i])?"ok":"ng"}" title="정답 ${ansLabel(q)}">${quiz.guess[i]?`<span class="g"></span>`:""}${i+1}<span class="a">${quiz.ans[i]?MK[quiz.ans[i]-1]:"–"}</span></button>`).join("")}</div>
     <div class="muted" style="font-size:13px">초록은 맞음, 빨강은 틀림, 주황 점은 찍은 문제예요. 번호를 누르면 해설로 가요. 틀린 문제는 오답노트에, 찍어서 맞힌 문제는 오답노트의 "찍어서 맞힘"에 모였어요.</div>
   </section></div>`;
   const title=`${quiz.setName}${quiz.no?" "+quiz.no+"차":""}`;
   const toStudy=(list,i=0)=>{study={i,picked:0,shown:true,filter:"quiz",scope:"all",list,title};go("study")};
   const all=quiz.items.map((q,i)=>({q,ch:quiz.ans[i],g:quiz.guess[i]}));
   app.querySelector("#rv").onclick=()=>toStudy(all);
-  app.querySelector("#rvw").onclick=()=>{const w=all.filter(x=>x.ch!==x.q.a);if(!w.length){toast("틀린 문제가 없어요");return}toStudy(w)};
+  app.querySelector("#rvw").onclick=()=>{const w=all.filter(x=>!isOk(x.q,x.ch));if(!w.length){toast("틀린 문제가 없어요");return}toStudy(w)};
   app.querySelector("#again").onclick=()=>{quiz=null;go("home")};
   app.querySelector(".omr").onclick=e=>{const b=e.target.closest("button");if(b)toStudy(all,+b.dataset.j)};
 }
@@ -445,14 +449,14 @@ function rStudy(){
     <p class="muted" style="margin:0;font-size:13.5px">${fromQuiz?"그때 낸 내 답과 정답, 해설을 함께 봐요.":"보기를 누르면 바로 정답과 해설이 나와요. 시험 기록에는 남지 않아요."}</p>
     ${scopes}${filters}
     <div class="qhead"><span><span class="qnum">${study.i+1}</span> <span class="muted">/ ${list.length}</span></span><span class="row" style="gap:6px">${g?`<span class="badge" style="color:var(--warn);background:var(--bg)">찍음</span>`:""}${w?`<span class="badge">${w.n}번 틀림</span>`:""}<span class="subj">${esc(q.s)}${q.t?" · "+esc(q.t):""}</span></span></div>
-    <div class="qtext">${esc(q.q)}</div>
+    <div class="qtext">${esc(q.q)}</div>${figHtml(q)}
     <div class="choices">${q.c.map((c,i)=>{const n=i+1;let cls="",tag="";
-      if(shown&&n===q.a){cls="correct";tag="정답"}
-      if(shown&&picked===n&&n!==q.a){cls="wrong";tag=fromQuiz?"내 답":"선택"}
-      if(shown&&picked===n&&n===q.a&&fromQuiz)tag="정답 · 내 답";
+      if(shown&&isAns(q,n)){cls="correct";tag="정답"}
+      if(shown&&picked===n&&!isAns(q,n)){cls="wrong";tag=fromQuiz?"내 답":"선택"}
+      if(shown&&picked===n&&isAns(q,n)&&fromQuiz)tag="정답 · 내 답";
       return `<button class="choice ${cls}" data-i="${n}"><span class="mk">${MK[i]}</span><span>${esc(c)}</span><span class="tag">${tag}</span></button>`}).join("")}</div>
     ${fromQuiz&&!ch?`<div class="muted" style="font-size:13px">이 문제는 답을 표기하지 않았어요.</div>`:""}
-    ${shown?`<div class="exp"><b>정답 ${MK[q.a-1]}</b>\n${esc(q.e||"해설이 없어요.")}</div>`:`<div class="row"><button class="btn" id="show">정답 보기</button></div>`}
+    ${shown?`<div class="exp"><b>정답 ${ansLabel(q)}</b>\n${esc(q.e||"해설이 없어요.")}</div>`:`<div class="row"><button class="btn" id="show">정답 보기</button></div>`}
     <div class="muted" style="font-size:12.5px">출처: ${esc(q.src||"")}</div>
     <div class="row" style="justify-content:space-between">
       <button class="btn" id="prev" ${study.i?"":"disabled"}>이전</button>
@@ -563,6 +567,11 @@ function rImport(){
     <div class="row"><button class="btn primary" id="add">추가하기</button><span id="msg" class="muted" style="font-size:13.5px"></span></div>
   </section>
   <section class="panel">
+    <h2>기출 파일로 넣기</h2>
+    <p class="muted" style="margin:0;font-size:13.5px">받아 둔 기출 파일(.json)을 고르면 연도·회차별로 한 번에 들어가요. 이미 있는 회차는 새 내용으로 바뀌고, 그 회차의 풀이 기록은 그대로 남아요. 이 계정에서만 보여요.</p>
+    <div class="row"><input type="file" id="jf" accept=".json,application/json"><span id="jmsg" class="muted" style="font-size:13.5px"></span></div>
+  </section>
+  <section class="panel">
     <h2>들어 있는 회차</h2>
     <label class="toggle"><input type="checkbox" id="us" ${S.useSample?"checked":""}> 앱 확인용 예시 문제 ${SAMPLE.length}개도 함께 쓰기</label>
     ${S.sets.length?`<div class="tbl-wrap"><table><thead><tr><th>회차</th><th>문항</th><th>푼 횟수</th><th></th></tr></thead><tbody>${S.sets.map(s=>`<tr><td>${esc(s.name)}</td><td class="num">${s.qs.length}</td><td class="num">${attemptsOf(s.id).length}</td><td>${confirmBox===s.id?`<button class="btn danger" data-dely="${esc(s.id)}">삭제 확인</button>`:`<button class="btn danger" data-del="${esc(s.id)}">삭제</button>`}</td></tr>`).join("")}</tbody></table></div>`:`<p class="muted" style="margin:0">아직 넣은 회차가 없어요.</p>`}
@@ -578,6 +587,26 @@ function rImport(){
     const base=Date.now().toString(36);out.forEach((q,i)=>q.id="U"+base+"_"+i);
     s.qs=s.qs.concat(out);
     saveSet(s);rImport();toast(`${name}에 ${out.length}문항을 넣었어요`+(bad.length?` (${bad.length}문항은 형식이 맞지 않아 건너뜀)`:""));
+  };
+  app.querySelector("#jf").onchange=async e=>{
+    const f=e.target.files[0], jm=app.querySelector("#jmsg"); if(!f)return;
+    jm.textContent="읽는 중…";
+    let data; try{data=JSON.parse(await f.text())}catch(err){jm.textContent="파일을 읽지 못했어요. .json 파일이 맞는지 확인해 주세요.";return}
+    if(!Array.isArray(data))data=[data];
+    const okQ=q=>q&&typeof q.q==="string"&&Array.isArray(q.c)&&q.c.length===4&&q.a>=1&&q.a<=4;
+    let nSet=0,nQ=0;
+    for(const d of data){
+      if(!d||!d.name||!Array.isArray(d.qs))continue;
+      const qs=d.qs.filter(okQ); if(!qs.length)continue;
+      let s=S.sets.find(x=>x.name===d.name);
+      if(!s){s={id:"set_"+Date.now().toString(36)+nSet,name:d.name,qs:[]};S.sets.push(s)}
+      const key=s.id.slice(4);
+      s.qs=qs.map((q,i)=>{const o={id:"P"+key+"_"+(q.n||i+1),s:SUBJECTS.includes(q.s)?q.s:(SUBJECTS.find(x=>String(q.s||"").includes(x.replace("관계","")))||SUBJECTS[0]),q:q.q,c:q.c.map(String),a:+q.a,e:q.e||"",src:d.name};
+        if(q.aa)o.aa=q.aa; if(q.img)o.img=q.img; if(q.t)o.t=q.t; return o});
+      saveSet(s); nSet++; nQ+=s.qs.length; jm.textContent=`${nSet}개 회차 넣는 중…`;
+    }
+    if(!nSet){jm.textContent="넣을 수 있는 문제가 없어요.";return}
+    rImport(); toast(`${nSet}개 회차, ${nQ}문항을 넣었어요`);
   };
   app.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>{confirmBox=b.dataset.del;rImport()});
   app.querySelectorAll("[data-dely]").forEach(b=>b.onclick=()=>{const id=b.dataset.dely;S.sets=S.sets.filter(s=>s.id!==id);put(id,null);confirmBox=false;rImport();toast("삭제했어요")});
