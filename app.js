@@ -178,6 +178,7 @@ function sets(){
 }
 function bank(){return sets().flatMap(s=>s.qs)}
 function qById(){const m={};SAMPLE.concat(FREQ,S.sets.flatMap(s=>s.qs)).forEach(q=>m[q.id]=q);return m}
+const PAST_LINKS=[2022,2021,2020,2019,2018,2017,2016,2015].flatMap(y=>(y===2022?["1","2"]:y===2020?["1·2","3","4"]:["1","2","4"]).map(r=>[y,r]));
 const isAns=(q,n)=>q.aa?q.aa.includes(n):n===q.a;
 const isOk=(q,ch)=>!!ch&&isAns(q,ch);
 const ansLabel=q=>q.aa?(q.aa.length>=4?"전항 정답":q.aa.map(n=>MK[n-1]).join(", ")+" 모두 정답"):MK[q.a-1];
@@ -243,6 +244,11 @@ function rHome(){
     ${due.length?`<div class="confirm" style="border-color:var(--accent)"><div><b>다시 풀 때가 된 오답 ${due.length}문항</b><br><span class="muted" style="font-size:13.5px">틀린 지 3일이 지났어요. 지금 다시 풀면 오래 기억에 남아요.</span></div><div class="row"><button class="btn primary" id="due">오답 복습 시작</button></div></div>`:""}
   </section>
   ${quiz&&!quiz.submitted?`<section class="panel"><div class="row" style="justify-content:space-between"><span><b>${esc(quiz.setName)}${quiz.no?" · "+quiz.no+"차":""}</b> <span class="muted">풀던 중 ${quiz.ans.filter(Boolean).length}/${quiz.items.length}</span></span><button class="btn primary" id="resume">이어 풀기</button></div></section>`:""}
+  <section class="panel">
+    <h2>연도·회차별 기출 (3001)</h2>
+    <p class="muted" style="margin:0;font-size:13.5px">실제 공개 기출을 자격증3001 사이트에서 새 창으로 풀어요. 여기서 푼 점수는 이 사이트 기록에는 남지 않아요.</p>
+    <div class="chips">${PAST_LINKS.map(([y,r])=>`<a class="chip" target="_blank" rel="noopener" href="https://3001.kr/exam/${encodeURIComponent("건축기사-기출문제-"+y+"년-"+(r==="1·2"?"통합-1-2":r)+"회-필기")}/">${y}년 ${r==="1·2"?"1·2회 통합":r+"회"}</a>`).join("")}</div>
+  </section>
   <section class="panel">
     <h2>회차별 풀기</h2>
     <p class="muted" style="margin:0;font-size:13.5px">같은 회차를 다시 풀면 1차, 2차, 3차로 따로 기록돼요. 점수를 누르면 그때 낸 답과 해설을 볼 수 있어요.</p>
