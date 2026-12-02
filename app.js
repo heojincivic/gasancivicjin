@@ -30,7 +30,7 @@ const ONLINE=!!(CFG.supabaseUrl&&CFG.supabaseAnonKey&&window.supabase);
 const sb=ONLINE?window.supabase.createClient(CFG.supabaseUrl,CFG.supabaseAnonKey):null;
 let ME=null; // {id,username,status,is_admin}
 let S=emptyState();
-function emptyState(){return {sets:[],attempts:[],wrong:{},guess:{},useSample:false,goal:40}}
+function emptyState(){return {sets:[],attempts:[],sattempts:[],wrong:{},guess:{},useSample:false,goal:40}}
 const lsKey=()=>"aq_state_v3_"+(ME?.id||"local");
 function lsGet(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}}
 function lsSet(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
@@ -48,11 +48,11 @@ function put(key,data){
 const saveSettings=()=>put("settings",{useSample:S.useSample,goal:S.goal});
 const saveWrong=()=>put("wrong",{map:S.wrong});
 const saveGuess=()=>put("guess",{map:S.guess});
-const saveSet=s=>put(s.id,{name:s.name,qs:s.qs});
+const saveSet=s=>put(s.id,s.kind?{name:s.name,kind:s.kind,qs:s.qs}:{name:s.name,qs:s.qs});
 const saveAttempt=a=>put(a.id,a);
 function setInfo(t){document.getElementById("saveinfo").textContent=t}
 async function loadData(){
-  S=lsGet(lsKey(),null)||emptyState();
+  S=lsGet(lsKey(),null)||emptyState();S.sattempts=S.sattempts||[];
   if(!sb) return;
   const {data,error}=await sb.from("user_data").select("key,value");
   if(error){console.warn(error);setInfo("서버에서 기록을 못 불러왔어요. 이 기기에 남은 기록을 보여 줍니다.");return}
@@ -61,9 +61,10 @@ async function loadData(){
     if(key==="settings"){st.useSample=!!v.useSample;st.goal=v.goal||40}
     else if(key==="wrong")st.wrong=v.map||{};
     else if(key==="guess")st.guess=v.map||{};
-    else if(key.startsWith("set_"))st.sets.push({id:key,name:v.name,qs:v.qs||[]});
+    else if(key.startsWith("set_"))st.sets.push({id:key,name:v.name,kind:v.kind,qs:v.qs||[]});
+    else if(key.startsWith("satt_"))st.sattempts.push(v);
     else if(key.startsWith("att_"))st.attempts.push(v)});
-  st.attempts.sort((a,b)=>a.t-b.t);
+  st.attempts.sort((a,b)=>a.t-b.t);st.sattempts.sort((a,b)=>a.t-b.t);
   S=st;lsSet(lsKey(),S);
 }
 
@@ -174,7 +175,7 @@ function sets(){
   const out=[];
   if(FREQ.length) out.push({id:"freq",name:"빈출 개념 250제",qs:FREQ,builtin:true});
   if(S.useSample) out.push({id:"sample",name:"예시 문제",qs:SAMPLE,builtin:true});
-  return out.concat(S.sets);
+  return out.concat(S.sets.filter(s=>s.kind!=="silgi"));
 }
 function bank(){return sets().flatMap(s=>s.qs)}
 function qById(){const m={};SAMPLE.concat(FREQ,S.sets.flatMap(s=>s.qs)).forEach(q=>m[q.id]=q);return m}
@@ -199,8 +200,8 @@ document.getElementById("tabs").addEventListener("click",e=>{const b=e.target.cl
   if(b.dataset.v==="admin")adminRows=null;
   go(b.dataset.v)});
 function render(){
-  document.querySelectorAll("#tabs button").forEach(b=>b.setAttribute("aria-current",String(b.dataset.v===view||((view==="quiz"||view==="result")&&b.dataset.v==="home"))));
-  ({home:rHome,quiz:rQuiz,result:rResult,study:rStudy,history:rHistory,import:rImport,wrong:rWrong,admin:rAdmin})[view]();
+  document.querySelectorAll("#tabs button").forEach(b=>b.setAttribute("aria-current",String(b.dataset.v===view||((view==="quiz"||view==="result")&&b.dataset.v==="home")||((view==="squiz"||view==="sresult")&&b.dataset.v==="silgi"))));
+  ({home:rHome,quiz:rQuiz,result:rResult,study:rStudy,history:rHistory,import:rImport,wrong:rWrong,admin:rAdmin,silgi:rSilgi,squiz:rSQuiz,sresult:rSResult})[view]();
 }
 const kday=t=>Math.floor((t+9*3600e3)/DAY); // 한국 날짜 번호
 const fmtDate=t=>{const d=new Date(t+9*3600e3);return `${d.getUTCMonth()+1}/${d.getUTCDate()} ${String(d.getUTCHours()).padStart(2,"0")}:${String(d.getUTCMinutes()).padStart(2,"0")}`};
@@ -533,6 +534,93 @@ function rHistory(){
   const y=app.querySelector("#clrY"); if(y){y.onclick=()=>{S.attempts.forEach(a=>put(a.id,null));S.attempts=[];S.wrong={};S.guess={};saveWrong();saveGuess();confirmBox=false;rHistory();toast("기록을 지웠어요")};app.querySelector("#clrN").onclick=()=>{confirmBox=false;rHistory()}}
 }
 
+// ================= 실기 =================
+let squiz=null, sresId=null;
+const silgiSets=()=>S.sets.filter(s=>s.kind==="silgi");
+const sattemptsOf=id=>S.sattempts.filter(a=>a.setId===id);
+function sqById(){const m={};silgiSets().forEach(s=>s.qs.forEach(q=>m[q.id]=q));return m}
+function sWeights(items){const tot=items.reduce((n,q)=>n+(q.pts||0),0);return items.map(q=>tot?(q.pts||0):1)}
+function sScore(items,marks){const w=sWeights(items),tot=w.reduce((a,b)=>a+b,0)||1;return Math.round(items.reduce((n,q,i)=>n+w[i]*(marks[i]||0),0)/tot*100)}
+function sReviewList(){ // 가장 최근에 '맞음'이 아니었던 문제
+  const last={};S.sattempts.forEach(a=>a.items.forEach(x=>last[x.id]=x.m));
+  const m=sqById();return Object.entries(last).filter(([id,v])=>v<1&&m[id]).map(([id])=>m[id]);
+}
+function startSQuiz(items,setId,setName,no){
+  if(!items.length){toast("문제가 없어요");return}
+  squiz={items,setId,setName,no,cur:0,shown:items.map(()=>false),my:items.map(()=>""),mark:items.map(()=>null)};go("squiz");
+}
+function rSilgi(){
+  const ss=silgiSets(), rv=sReviewList();
+  app.innerHTML=`<div class="wrap" style="max-width:none">
+  <section class="panel"><h2>실기 공부</h2>
+    <p class="muted" style="margin:0;font-size:13.5px">실기는 서술·계산형이라 스스로 채점해요. 문제를 보고 답을 떠올리거나 적어 본 뒤 <b>정답 보기</b>를 누르고, 채점 핵심어와 비교해 <b>맞음 · 부분 · 틀림</b>을 골라 주세요. 배점대로 100점 만점으로 계산하고 <b>60점 이상이면 합격</b>으로 표시해요.</p></section>
+  ${squiz&&!squiz.done?`<section class="panel"><div class="row" style="justify-content:space-between"><span><b>${esc(squiz.setName)}${squiz.no?" · "+squiz.no+"차":""}</b> <span class="muted">채점 ${squiz.mark.filter(x=>x!==null).length}/${squiz.items.length}</span></span><button class="btn primary" id="sres">이어 풀기</button></div></section>`:""}
+  ${rv.length?`<section class="panel"><div class="row" style="justify-content:space-between"><span><b>다시 볼 문제 ${rv.length}개</b><br><span class="muted" style="font-size:13.5px">마지막에 '부분'이나 '틀림'으로 채점한 문제예요.</span></span><button class="btn primary" id="srv">다시 풀기</button></div></section>`:""}
+  <section class="panel"><h2>회차별 실기</h2>
+    ${ss.length?`<div class="list">${ss.map(s=>{const at=sattemptsOf(s.id);return `<div class="item">
+      <div class="top"><span><span class="name">${esc(s.name)}</span> <span class="muted">${s.qs.length}문항</span></span>
+      <button class="btn primary" data-sstart="${esc(s.id)}">${at.length+1}차 풀기</button></div>
+      ${at.length?`<div class="att">${at.map(a=>`<button data-satt="${esc(a.id)}">${a.no}차 <span class="p">${a.score}</span>점 <span class="pill ${a.score>=60?"pass":"fail"}" style="font-size:11px;padding:0 6px">${a.score>=60?"합격":"미달"}</span></button>`).join("")}</div>`:`<div class="muted" style="font-size:13px">아직 안 풀었어요</div>`}
+    </div>`}).join("")}</div>`:`<p class="muted" style="margin:0">아직 실기 문제가 없어요. 실기 기출 파일(.json)이 있으면 <b>문제 넣기 → 기출 파일로 넣기</b>에서 넣어 주세요.</p>`}
+  </section></div>`;
+  const r=app.querySelector("#sres"); if(r) r.onclick=()=>go("squiz");
+  const v=app.querySelector("#srv"); if(v) v.onclick=()=>startSQuiz(rv,"s_review","실기 다시 보기",sattemptsOf("s_review").length+1);
+  app.querySelectorAll("[data-sstart]").forEach(b=>b.onclick=()=>{const s=silgiSets().find(x=>x.id===b.dataset.sstart);startSQuiz([...s.qs],s.id,s.name,sattemptsOf(s.id).length+1)});
+  app.querySelectorAll("[data-satt]").forEach(b=>b.onclick=()=>{sresId=b.dataset.satt;go("sresult")});
+}
+function imgsHtml(a,alt){a=a?[].concat(a):[];return a.length?`<div class="qfig">${a.map(u=>`<img src="${esc(u)}" alt="${alt}" loading="lazy" referrerpolicy="no-referrer">`).join("")}</div>`:""}
+function rSQuiz(){
+  if(!squiz){go("silgi");return}
+  const z=squiz,i=z.cur,q=z.items[i],marked=z.mark.filter(x=>x!==null).length;
+  const ML=[[1,"맞음"],[0.5,"부분"],[0,"틀림"]];
+  app.innerHTML=`<section class="panel">
+    <div class="qhead"><span><span class="qnum">${i+1}</span> <span class="muted">/ ${z.items.length}</span> <span class="subj">${esc(z.setName)}${z.no?" · "+z.no+"차":""}</span></span><span class="subj">${esc(q.s||"")}${q.ty?" · "+esc(q.ty):""}${q.pts?" · "+q.pts+"점":""}</span></div>
+    <div class="progress"><i style="width:${marked/z.items.length*100}%"></i></div>
+    <div class="qtext">${esc(q.q)}</div>${imgsHtml(q.img,"문제 그림")}
+    ${q.parts&&q.parts.length?`<ol class="parts">${q.parts.map(p=>`<li>${esc(p)}</li>`).join("")}</ol>`:""}
+    <textarea id="my" class="myans" placeholder="내 답을 적어 보세요 (안 적어도 돼요)">${esc(z.my[i])}</textarea>
+    ${z.shown[i]?`<div class="exp"><b>정답</b>\n${esc(q.ans)}${q.kw?`\n\n<b>채점 핵심어</b>\n${esc(q.kw)}`:""}${q.sol&&q.sol.length?`\n\n<b>풀이 순서</b>\n${q.sol.map((x,k)=>(k+1)+". "+esc(x)).join("\n")}`:""}</div>${imgsHtml(q.aimg,"풀이 그림")}
+      <div class="row"><span class="muted" style="font-size:13.5px">스스로 채점:</span>${ML.map(([v,l])=>`<button class="chip" data-m="${v}" aria-pressed="${z.mark[i]===v}">${l}</button>`).join("")}</div>`
+      :`<div class="row"><button class="btn primary" id="show">정답 보기</button></div>`}
+    <div class="row" style="justify-content:space-between">
+      <button class="btn" id="prev" ${i?"":"disabled"}>이전</button>
+      ${i<z.items.length-1?`<button class="btn ${z.mark[i]!==null?"primary":""}" id="next">다음</button>`:`<button class="btn primary" id="fin">채점 끝내기</button>`}
+    </div>
+    <div class="omr">${z.items.map((x,k)=>`<button data-j="${k}" class="${z.mark[k]===1?"ok":z.mark[k]===0?"ng":""}" ${k===i?'aria-current="true"':""}>${k+1}<span class="a">${z.mark[k]===null?"–":z.mark[k]===1?"○":z.mark[k]===0?"×":"△"}</span></button>`).join("")}</div>
+  </section>`;
+  const ta=app.querySelector("#my"); ta.oninput=()=>{z.my[i]=ta.value};
+  const sh=app.querySelector("#show"); if(sh) sh.onclick=()=>{z.shown[i]=true;rSQuiz()};
+  app.querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>{z.mark[i]=+b.dataset.m;if(i<z.items.length-1){z.cur++;rSQuiz();window.scrollTo(0,0)}else rSQuiz()});
+  app.querySelector("#prev").onclick=()=>{z.cur--;rSQuiz();window.scrollTo(0,0)};
+  const nx=app.querySelector("#next"); if(nx) nx.onclick=()=>{z.cur++;rSQuiz();window.scrollTo(0,0)};
+  app.querySelectorAll("[data-j]").forEach(b=>b.onclick=()=>{z.cur=+b.dataset.j;rSQuiz()});
+  const fin=app.querySelector("#fin"); if(fin) fin.onclick=()=>{
+    const left=z.mark.filter(x=>x===null).length;
+    if(left&&!fin.dataset.ok){fin.dataset.ok=1;fin.textContent=`채점 안 한 ${left}문항은 0점 처리하고 끝내기`;return}
+    const t=Date.now(),a={id:"satt_"+t.toString(36),t,setId:z.setId,setName:z.setName,no:z.no,score:sScore(z.items,z.mark.map(x=>x||0)),
+      items:z.items.map((q,k)=>({id:q.id,m:z.mark[k]===null?0:z.mark[k],...(z.my[k]?{my:z.my[k].slice(0,500)}:{})}))};
+    S.sattempts.push(a);put(a.id,a);z.done=true;sresId=a.id;go("sresult");
+  };
+}
+function rSResult(){
+  const a=S.sattempts.find(x=>x.id===sresId); if(!a){go("silgi");return}
+  const m=sqById(); const items=a.items.map(x=>({q:m[x.id],m:x.m,my:x.my})).filter(x=>x.q);
+  const w=sWeights(items.map(x=>x.q)); const per={};
+  items.forEach((x,i)=>{const k=x.q.s||"기타",p=per[k]||(per[k]={t:0,e:0});p.t+=w[i];p.e+=w[i]*x.m});
+  const miss=items.filter(x=>x.m<1);
+  app.innerHTML=`<section class="panel">
+    <h2>${esc(a.setName)}${a.no?" · "+a.no+"차":""} 결과</h2>
+    <div class="row"><span style="font-family:var(--mono);font-size:34px;font-weight:600">${a.score}</span><span class="muted">/ 100점</span><span class="pill ${a.score>=60?"pass":"fail"}">${a.score>=60?"합격선 이상":"합격선 미달"}</span></div>
+    <div class="tbl-wrap"><table><thead><tr><th>분야</th><th>얻은 배점</th><th>전체</th></tr></thead><tbody>${Object.entries(per).map(([k,p])=>`<tr><td>${esc(k)}</td><td class="num">${Math.round(p.e*10)/10}</td><td class="num">${p.t}</td></tr>`).join("")}</tbody></table></div>
+    <p class="muted" style="margin:0;font-size:12.5px">${fmtDate(a.t)} · 스스로 채점한 점수예요.</p>
+    <div class="row">${miss.length?`<button class="btn primary" id="again">부분·틀린 ${miss.length}문항 다시 풀기</button>`:""}<button class="btn" id="back">실기 목록</button></div>
+  </section>
+  ${miss.length?`<section class="panel"><h2>다시 볼 문제</h2><div class="list">${miss.map(x=>`<div class="item"><div class="top"><span class="name" style="font-weight:500">${esc(x.q.q.split("\n")[0])}</span><span class="badge">${x.m===0.5?"부분":"틀림"}</span></div>
+    <div class="exp" style="margin:0"><b>정답</b>\n${esc(x.q.ans)}${x.my?`\n\n<b>내 답</b>\n${esc(x.my)}`:""}</div></div>`).join("")}</div></section>`:""}`;
+  const ag=app.querySelector("#again"); if(ag) ag.onclick=()=>startSQuiz(miss.map(x=>x.q),"s_review","실기 다시 보기",sattemptsOf("s_review").length+1);
+  app.querySelector("#back").onclick=()=>go("silgi");
+}
+
 // ================= 문제 넣기 =================
 function parse(text,defSubj,src){
   const out=[],bad=[];let cur=null,subj=defSubj,mode=null;
@@ -603,10 +691,12 @@ function rImport(){
     let nSet=0,nQ=0;
     for(const d of data){
       if(!d||!d.name||!Array.isArray(d.qs))continue;
-      const qs=d.qs.filter(okQ); if(!qs.length)continue;
+      const silgi=d.kind==="silgi";
+      const qs=silgi?d.qs.filter(q=>q&&typeof q.q==="string"&&typeof q.ans==="string"):d.qs.filter(okQ); if(!qs.length)continue;
       let s=S.sets.find(x=>x.name===d.name);
       if(!s){s={id:"set_"+Date.now().toString(36)+nSet,name:d.name,qs:[]};S.sets.push(s)}
       const key=s.id.slice(4);
+      if(silgi){s.kind="silgi";s.qs=qs.map((q,i)=>({...q,id:"R"+key+"_"+(q.n||i+1),src:d.name}));saveSet(s);nSet++;nQ+=s.qs.length;jm.textContent=`${nSet}개 회차 넣는 중…`;continue}
       s.qs=qs.map((q,i)=>{const o={id:"P"+key+"_"+(q.n||i+1),s:SUBJECTS.includes(q.s)?q.s:(SUBJECTS.find(x=>String(q.s||"").includes(x.replace("관계","")))||SUBJECTS[0]),q:q.q,c:q.c.map(String),a:+q.a,e:q.e||"",src:d.name};
         if(q.aa)o.aa=q.aa; if(q.img)o.img=q.img; if(q.t)o.t=q.t; return o});
       saveSet(s); nSet++; nQ+=s.qs.length; jm.textContent=`${nSet}개 회차 넣는 중…`;
