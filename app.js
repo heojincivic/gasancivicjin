@@ -234,6 +234,17 @@ let hcat="all";
 const CATORD={past:0,mock:1,mine:2};
 function setCat(s){return /^(md_|hs_)/.test(s.id)?"past":/^cc_/.test(s.id)?"mock":"mine"}
 function shortName(s){return s.shared?s.name.replace(/\s*\([^)]*\)\s*$/,""):s.name}
+// 랜덤 50: 과목별 10문제. 안 풀어 본 문제 먼저(그중 해설 있는 것부터), 모자라면 예전에 푼 문제로 채움
+const DAILY_PER=10;
+function dailyPool(){
+  const seen=new Set();S.attempts.forEach(a=>a.items.forEach(it=>{if(it.ch)seen.add(it.id)}));
+  const rank=q=>(seen.has(q.id)?2:0)+(q.e?0:1);
+  return {rank,seen,b:bank()};
+}
+function pickDaily(){
+  const {rank,b}=dailyPool();
+  return SUBJECTS.flatMap(s=>shuffle(b.filter(q=>q.s===s)).sort((x,y)=>rank(x)-rank(y)).slice(0,DAILY_PER));
+}
 function rHome(){
   const b=bank(); const cnt=s=>b.filter(q=>q.s===s).length;
   const ss=sets();
@@ -241,6 +252,8 @@ function rHome(){
   const today=kday(Date.now());
   const doneToday=S.attempts.filter(a=>kday(a.t)===today).reduce((n,a)=>n+a.items.length,0);
   const due=dueWrong();
+  const dp=dailyPool(), dLeft=dp.b.filter(q=>!dp.seen.has(q.id)).length, dNo=attemptsOf("daily").length+1;
+  const dN=SUBJECTS.reduce((a,s)=>a+Math.min(cnt(s),DAILY_PER),0);
   app.innerHTML=`<div class="wrap" style="max-width:none">
   ${ddayHTML()}
   <section class="panel">
@@ -251,6 +264,12 @@ function rHome(){
     ${due.length?`<div class="confirm" style="border-color:var(--accent)"><div><b>다시 풀 때가 된 오답 ${due.length}문항</b><br><span class="muted" style="font-size:13.5px">틀린 지 3일이 지났어요. 지금 다시 풀면 오래 기억에 남아요.</span></div><div class="row"><button class="btn primary" id="due">오답 복습 시작</button></div></div>`:""}
   </section>
   ${quiz&&!quiz.submitted?`<section class="panel"><div class="row" style="justify-content:space-between"><span><b>${esc(quiz.setName)}${quiz.no?" · "+quiz.no+"차":""}</b> <span class="muted">풀던 중 ${quiz.ans.filter(Boolean).length}/${quiz.items.length}</span></span><button class="btn primary" id="resume">이어 풀기</button></div></section>`:""}
+  <section class="panel">
+    <div class="row" style="justify-content:space-between;align-items:baseline"><h2>랜덤 ${dN}문제</h2><span class="muted" style="font-size:13px">안 풀어 본 문제 ${dLeft}개 남음</span></div>
+    <p class="muted" style="margin:0;font-size:13.5px">5과목에서 ${DAILY_PER}문제씩 뽑아요. 안 풀어 본 문제 중 해설 있는 것부터 나와요.</p>
+    <div class="row"><button class="btn primary" id="dailyLearn" ${dN?"":"disabled"}>해설 보며 풀기</button><button class="btn" id="dailyTest" ${dN?"":"disabled"}>시험처럼 풀기</button></div>
+    <p class="muted" style="margin:0;font-size:12.5px">해설 보며 풀기는 답을 고르면 바로 정답과 해설이 나와요. 둘 다 끝까지 풀고 제출하면 기록과 오답노트에 남아요.</p>
+  </section>
   <section class="panel">
     <div class="row" style="justify-content:space-between;align-items:baseline"><h2>회차별 풀기</h2><span class="muted" style="font-size:13px">${ss.length}개 회차</span></div>
     <div class="chips" id="hcat">${HCATS.map(([k,l])=>{const n=ss.filter(x=>k==="all"||setCat(x)===k).length;return n?`<button class="chip" data-hc="${k}" aria-pressed="${hcat===k}">${l}<span class="n">${n}</span></button>`:""}).join("")}</div>
@@ -278,6 +297,7 @@ function rHome(){
   const r=app.querySelector("#resume"); if(r) r.onclick=()=>go("quiz");
   app.querySelector("#goal").onchange=e=>{S.goal=+e.target.value;saveSettings();rHome()};
   const du=app.querySelector("#due"); if(du) du.onclick=()=>startQuiz(shuffle(due),"review","오답 복습",attemptsOf("review").length+1);
+  [["#dailyLearn",true],["#dailyTest",false]].forEach(([id,learn])=>{app.querySelector(id).onclick=()=>startQuiz(pickDaily(),"daily","랜덤 50문제",dNo,learn)});
   app.querySelectorAll("[data-start]").forEach(b=>b.onclick=()=>{const s=sets().find(x=>x.id===b.dataset.start);
     const items=[...s.qs].sort((x,y)=>SUBJECTS.indexOf(x.s)-SUBJECTS.indexOf(y.s));
     startQuiz(items,s.id,s.name,attemptsOf(s.id).length+1)});
@@ -288,9 +308,9 @@ function rHome(){
     startQuiz(items,"mock","랜덤 모의고사",attemptsOf("mock").length+1)};
   const fq=app.querySelector("#fq"); if(fq) fq.onclick=e=>{const c=e.target.closest(".chip");if(!c)return;study={i:0,picked:0,shown:false,filter:c.dataset.s,scope:"freq",list:null,title:""};go("study")};
 }
-function startQuiz(items,setId,setName,no){
+function startQuiz(items,setId,setName,no,learn=false){
   if(!items.length){toast("문제가 없어요");return}
-  quiz={items,ans:items.map(()=>0),guess:items.map(()=>false),cur:0,submitted:false,setId,setName,no};go("quiz");
+  quiz={items,ans:items.map(()=>0),guess:items.map(()=>false),cur:0,submitted:false,setId,setName,no,learn};go("quiz");
 }
 function openAttempt(id){
   const a=S.attempts.find(x=>x.id===id); if(!a) return;
@@ -302,12 +322,15 @@ function openAttempt(id){
 // ================= 풀이 =================
 function rQuiz(){
   const {items,ans,cur}=quiz, q=items[cur], done=ans.filter(Boolean).length;
+  const open=quiz.learn&&!!ans[cur]; // 해설 보며 풀기: 답을 고르면 바로 공개하고 고정
   app.innerHTML=`<div class="wrap" style="max-width:none">
   <section class="panel">
     <div class="qhead"><span><span class="qnum">${cur+1}</span> <span class="muted">/ ${items.length}</span> <span class="subj">${esc(quiz.setName)}${quiz.no?" · "+quiz.no+"차":""}</span></span><span class="subj">${esc(q.s)}</span></div>
     <div class="progress"><i style="width:${done/items.length*100}%"></i></div>
     <div class="qtext">${esc(q.q)}</div>${figHtml(q)}
-    <div class="choices">${q.c.map((c,i)=>`<button class="choice" data-i="${i+1}" aria-pressed="${ans[cur]===i+1}"><span class="mk">${MK[i]}</span><span>${esc(c)}</span></button>`).join("")}</div>
+    <div class="choices">${q.c.map((c,i)=>{const n=i+1,mine=ans[cur]===n,right=isAns(q,n);
+      return `<button class="choice ${open&&right?"correct":open&&mine?"wrong":""}" data-i="${n}" aria-pressed="${mine}"><span class="mk">${MK[i]}</span><span>${esc(c)}</span>${open&&(right||mine)?`<span class="tag">${right?(mine?"정답 · 내 답":"정답"):"내 답"}</span>`:""}</button>`}).join("")}</div>
+    ${open?`<div class="exp"><b>정답 ${ansLabel(q)}</b>\n${esc(q.e||"해설이 없어요.")}</div>`:""}
     <div class="row"><button class="guessbtn" id="gs" aria-pressed="${quiz.guess[cur]}">${quiz.guess[cur]?"찍었음 표시됨":"헷갈려서 찍었어요"}</button><span class="muted" style="font-size:12.5px">찍어서 맞힌 문제는 따로 모아 드려요</span></div>
     <div class="row" style="justify-content:space-between">
       <button class="btn" id="prev" ${cur?"":"disabled"}>이전</button>
@@ -317,9 +340,10 @@ function rQuiz(){
   <section class="panel">
     <div class="row" style="justify-content:space-between"><div class="label">답안지 · ${done}/${items.length} 표기</div><button class="btn" id="sub2">제출하고 채점</button></div>
     ${confirmBox?`<div class="confirm"><div>아직 <b>${items.length-done}문항</b>을 안 풀었어요. 안 푼 문제는 틀린 것으로 채점돼요.</div><div class="row"><button class="btn primary" id="okSub">그래도 제출</button><button class="btn" id="noSub">계속 풀기</button></div></div>`:""}
-    <div class="omr">${items.map((_,i)=>`<button data-j="${i}" class="${i===cur?"cur":ans[i]?"done":""}">${quiz.guess[i]?`<span class="g" title="찍음"></span>`:""}${i+1}<span class="a">${ans[i]?MK[ans[i]-1]:""}</span></button>`).join("")}</div>
+    <div class="omr">${items.map((_,i)=>`<button data-j="${i}" class="${i===cur?"cur":!ans[i]?"":quiz.learn?(isOk(items[i],ans[i])?"ok":"ng"):"done"}">${quiz.guess[i]?`<span class="g" title="찍음"></span>`:""}${i+1}<span class="a">${ans[i]?MK[ans[i]-1]:""}</span></button>`).join("")}</div>
   </section></div>`;
   app.querySelector(".choices").onclick=e=>{const b=e.target.closest(".choice");if(!b)return;const v=+b.dataset.i;
+    if(quiz.learn){if(!open){quiz.ans[cur]=v;render()}return}
     quiz.ans[cur]=quiz.ans[cur]===v?0:v;
     if(quiz.ans[cur]&&cur<items.length-1){render();setTimeout(()=>{if(view==="quiz"&&quiz.cur===cur){quiz.cur++;render()}},180)}else render()};
   app.querySelector("#gs").onclick=()=>{quiz.guess[cur]=!quiz.guess[cur];render()};
@@ -373,7 +397,7 @@ function submit(){
 function rResult(){
   const g=grade(quiz.items,quiz.ans);
   const prev=attemptsOf(quiz.setId).find(a=>a.no===quiz.no-1);
-  const cmp=prev&&!["mock","review"].includes(quiz.setId);
+  const cmp=prev&&!["mock","review","daily"].includes(quiz.setId);
   const d=cmp?Math.round((g.avg-prev.g.avg)*10)/10:null;
   const lucky=quiz.items.filter((q,i)=>quiz.guess[i]&&isOk(q,quiz.ans[i])).length;
   app.innerHTML=`<div class="wrap" style="max-width:none">
